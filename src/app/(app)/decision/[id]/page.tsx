@@ -1,5 +1,6 @@
 
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import {
   ArrowLeft,
@@ -25,6 +26,7 @@ import { DuplicateDecisionButton } from "@/features/decision/components/duplicat
 import { ExportDecisionButton } from "@/features/decision/components/export-decision-button";
 import { ScoreMatrix } from "@/features/decision/components/score-matrix";
 
+import { getSession } from "@/lib/auth-server";
 import { getDecision } from "@/lib/decision/get-decision";
 import { calculateDecision } from "@/lib/engine/calculate";
 
@@ -43,10 +45,16 @@ export default async function DecisionPage({
 }: PageProps) {
   const { id } = await params;
 
+  const session = await getSession();
+
+  if (!session) {
+    redirect("/login");
+  }
+
   let decision: Decision | null = null;
 
   try {
-    decision = await getDecision(id);
+    decision = await getDecision(id, session.user.id);
   } catch (error) {
     console.error("Failed to load decision:", error);
 
@@ -397,10 +405,10 @@ export default async function DecisionPage({
       </Card>
 
       <DecisionNotes
-  key={decision.id}
-  decisionId={decision.id}
-  initialNotes={decision.notes ?? ""}
-/>
+        key={decision.id}
+        decisionId={decision.id}
+        initialNotes={decision.notes ?? ""}
+      />
 
       {results.length > 0 ? (
         <DecisionAnalysis

@@ -1,5 +1,7 @@
+
 import { NextResponse } from "next/server";
 
+import { requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 import { deleteDecision } from "@/lib/decision/delete-decision";
@@ -50,6 +52,10 @@ export async function GET(
   { params }: RouteContext
 ) {
   try {
+    const { session, response } = await requireApiSession();
+
+    if (response) return response;
+
     const { id } = await params;
 
     if (!id) {
@@ -59,7 +65,7 @@ export async function GET(
       );
     }
 
-    const decision = await getDecision(id);
+    const decision = await getDecision(id, session.user.id);
 
     if (!decision) {
       return NextResponse.json(
@@ -84,6 +90,10 @@ export async function PUT(
   { params }: RouteContext
 ) {
   try {
+    const { session, response } = await requireApiSession();
+
+    if (response) return response;
+
     const { id } = await params;
 
     if (!id) {
@@ -106,6 +116,7 @@ export async function PUT(
 
     const decision = await updateDecision(
       id,
+      session.user.id,
       body as UpdateDecisionInput
     );
 
@@ -122,7 +133,7 @@ export async function PUT(
 
     if (error.message === "Decision not found") {
       return NextResponse.json(
-        { message: error.message },
+        { message: "Decision not found" },
         { status: 404 }
       );
     }
@@ -146,6 +157,10 @@ export async function PATCH(
   { params }: RouteContext
 ) {
   try {
+    const { session, response } = await requireApiSession();
+
+    if (response) return response;
+
     const { id } = await params;
 
     if (!id) {
@@ -166,24 +181,14 @@ export async function PATCH(
       );
     }
 
-    if (
-      typeof body !== "object" ||
-      body === null
-    ) {
+    if (typeof body !== "object" || body === null) {
       return NextResponse.json(
         { message: "A valid status is required." },
         { status: 400 }
       );
     }
 
-    if (!("status" in body)) {
-      return NextResponse.json(
-        { message: "A valid status is required." },
-        { status: 400 }
-      );
-    }
-
-    if (!isDecisionStatus(body.status)) {
+    if (!("status" in body) || !isDecisionStatus(body.status)) {
       return NextResponse.json(
         {
           message:
@@ -193,29 +198,36 @@ export async function PATCH(
       );
     }
 
-    const decision = await prisma.decision.update({
-      where: { id },
+    const result = await prisma.decision.updateMany({
+      where: {
+        id,
+        userId: session.user.id,
+      },
       data: {
         status: body.status,
         isCompleted: body.status === "COMPLETED",
       },
     });
 
-    return NextResponse.json(decision);
-  } catch (error) {
-    console.error("Failed to update decision status:", error);
-
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2025"
-    ) {
+    if (result.count === 0) {
       return NextResponse.json(
         { message: "Decision not found" },
         { status: 404 }
       );
     }
+
+    const decision = await getDecision(id, session.user.id);
+
+    if (!decision) {
+      return NextResponse.json(
+        { message: "Decision not found" },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(decision);
+  } catch (error) {
+    console.error("Failed to update decision status:", error);
 
     return NextResponse.json(
       { message: "Failed to update decision status" },
@@ -229,6 +241,10 @@ export async function DELETE(
   { params }: RouteContext
 ) {
   try {
+    const { session, response } = await requireApiSession();
+
+    if (response) return response;
+
     const { id } = await params;
 
     if (!id) {
@@ -238,7 +254,10 @@ export async function DELETE(
       );
     }
 
-    const deletedDecision = await deleteDecision(id);
+    const deletedDecision = await deleteDecision(
+      id,
+      session.user.id
+    );
 
     if (!deletedDecision) {
       return NextResponse.json(

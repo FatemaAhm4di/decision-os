@@ -1,3 +1,4 @@
+
 import { prisma } from "@/lib/prisma";
 
 import { validateCriteriaWeights } from "@/lib/validation/decision";
@@ -99,9 +100,7 @@ function validateUpdateInput(data: UpdateDecisionInput) {
     throw new Error("Duplicate option IDs are not allowed");
   }
 
-  if (
-    new Set(criterionIds).size !== criterionIds.length
-  ) {
+  if (new Set(criterionIds).size !== criterionIds.length) {
     throw new Error("Duplicate criterion IDs are not allowed");
   }
 
@@ -116,21 +115,22 @@ function validateUpdateInput(data: UpdateDecisionInput) {
 
 export async function updateDecision(
   decisionId: string,
+  userId: string,
   data: UpdateDecisionInput
 ) {
   const validatedData = validateUpdateInput(data);
 
   return prisma.$transaction(async (tx) => {
-    const existingDecision =
-      await tx.decision.findUnique({
-        where: {
-          id: decisionId,
-        },
-        include: {
-          options: true,
-          criteria: true,
-        },
-      });
+    const existingDecision = await tx.decision.findFirst({
+      where: {
+        id: decisionId,
+        userId,
+      },
+      include: {
+        options: true,
+        criteria: true,
+      },
+    });
 
     if (!existingDecision) {
       throw new Error("Decision not found");
@@ -152,9 +152,10 @@ export async function updateDecision(
       validatedData
     );
 
-    return tx.decision.findUnique({
+    return tx.decision.findFirst({
       where: {
         id: decisionId,
+        userId,
       },
       include: {
         options: {

@@ -1,24 +1,29 @@
+
 import { prisma } from "@/lib/prisma";
 
 export async function deleteDecision(
-  decisionId: string
+  decisionId: string,
+  userId: string
 ) {
-  const decision = await prisma.decision.findUnique({
-    where: {
-      id: decisionId,
-    },
-    select: {
-      id: true,
-    },
-  });
+  return prisma.$transaction(async (tx) => {
+    const decision = await tx.decision.findFirst({
+      where: {
+        id: decisionId,
+        userId,
+      },
+      select: {
+        id: true,
+      },
+    });
 
-  if (!decision) {
-    return null;
-  }
+    if (!decision) {
+      return null;
+    }
 
-  return prisma.decision.delete({
-    where: {
-      id: decisionId,
-    },
+    return tx.decision.delete({
+      where: {
+        id: decision.id,
+      },
+    });
   });
 }

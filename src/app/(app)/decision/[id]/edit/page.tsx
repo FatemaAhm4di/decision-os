@@ -1,4 +1,6 @@
+
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   ArrowLeft,
   CircleAlert,
@@ -8,6 +10,8 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 
 import { CreateDecisionForm } from "@/features/decision/components/create-decision-form";
+
+import { getSession } from "@/lib/auth-server";
 import { getDecision } from "@/lib/decision/get-decision";
 
 type Props = {
@@ -21,10 +25,16 @@ export default async function EditDecisionPage({
 }: Props) {
   const { id } = await params;
 
+  const session = await getSession();
+
+  if (!session) {
+    redirect("/login");
+  }
+
   let decision;
 
   try {
-    decision = await getDecision(id);
+    decision = await getDecision(id, session.user.id);
   } catch (error) {
     console.error("Failed to load decision for editing:", error);
 

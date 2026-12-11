@@ -1,11 +1,14 @@
+
 import { prisma } from "@/lib/prisma";
 
 export async function getDecision(
-  decisionId: string
+  decisionId: string,
+  userId: string
 ) {
-  return prisma.decision.findUnique({
+  return prisma.decision.findFirst({
     where: {
       id: decisionId,
+      userId,
     },
     include: {
       options: {

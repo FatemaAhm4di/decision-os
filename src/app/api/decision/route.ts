@@ -1,6 +1,8 @@
+
 import { NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
+import { requireApiSession } from "@/lib/api-auth";
 import { validateCriteriaWeights } from "@/lib/validation/decision";
 
 type CreateDecisionBody = {
@@ -45,6 +47,12 @@ function isCreateDecisionBody(
 }
 
 export async function POST(req: Request) {
+  const { session, response } = await requireApiSession();
+
+  if (response) {
+    return response;
+  }
+
   let body: unknown;
 
   try {
@@ -113,6 +121,7 @@ export async function POST(req: Request) {
         title,
         status: "DRAFT",
         isCompleted: false,
+        userId: session.user.id,
         options: {
           create: options,
         },
@@ -138,8 +147,17 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
+  const { session, response } = await requireApiSession();
+
+  if (response) {
+    return response;
+  }
+
   try {
     const decisions = await prisma.decision.findMany({
+      where: {
+        userId: session.user.id,
+      },
       include: {
         options: {
           include: {
@@ -159,12 +177,10 @@ export async function GET() {
       },
     });
 
-    const decisionsWithStatus = decisions.map((decision) => {
-      return {
-        ...decision,
-        isCompleted: decision.status === "COMPLETED",
-      };
-    });
+    const decisionsWithStatus = decisions.map((decision) => ({
+      ...decision,
+      isCompleted: decision.status === "COMPLETED",
+    }));
 
     return NextResponse.json(decisionsWithStatus);
   } catch (error) {
