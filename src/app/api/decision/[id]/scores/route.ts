@@ -1,6 +1,7 @@
 
 import { NextResponse } from "next/server";
 
+import { requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 type RouteContext = {
@@ -38,37 +39,11 @@ export async function POST(
   request: Request,
   { params }: RouteContext
 ) {
-  let body: unknown;
-
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json(
-      { message: "Request body must contain valid JSON." },
-      { status: 400 }
-    );
-  }
+    const { session, response } = await requireApiSession();
 
-  if (!Array.isArray(body)) {
-    return NextResponse.json(
-      { message: "Scores must be an array." },
-      { status: 400 }
-    );
-  }
+    if (response) return response;
 
-  const scores: unknown[] = body;
-
-  if (!scores.every(isScoreInput)) {
-    return NextResponse.json(
-      {
-        message:
-          "Each score must include valid optionId, criterionId, and a value between 0 and 10.",
-      },
-      { status: 400 }
-    );
-  }
-
-  try {
     const { id: decisionId } = await params;
 
     if (!decisionId?.trim()) {
@@ -78,8 +53,41 @@ export async function POST(
       );
     }
 
-    const decision = await prisma.decision.findUnique({
-      where: { id: decisionId },
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { message: "Request body must contain valid JSON." },
+        { status: 400 }
+      );
+    }
+
+    if (!Array.isArray(body)) {
+      return NextResponse.json(
+        { message: "Scores must be an array." },
+        { status: 400 }
+      );
+    }
+
+    const scores: unknown[] = body;
+
+    if (!scores.every(isScoreInput)) {
+      return NextResponse.json(
+        {
+          message:
+            "Each score must include valid optionId, criterionId, and a value between 0 and 10.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const decision = await prisma.decision.findFirst({
+      where: {
+        id: decisionId,
+        userId: session.user.id,
+      },
       select: {
         options: {
           select: { id: true },
@@ -189,6 +197,9 @@ export async function POST(
         where: {
           option: {
             decisionId,
+            decision: {
+              userId: session.user.id,
+            },
           },
         },
       });

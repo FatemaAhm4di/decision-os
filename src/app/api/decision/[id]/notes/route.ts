@@ -1,6 +1,7 @@
 
 import { NextResponse } from "next/server";
 
+import { requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 type RouteContext = {
@@ -14,17 +15,24 @@ export async function GET(
   { params }: RouteContext
 ) {
   try {
+    const { session, response } = await requireApiSession();
+
+    if (response) return response;
+
     const { id } = await params;
 
-    if (!id) {
+    if (!id?.trim()) {
       return NextResponse.json(
         { message: "Decision ID is required." },
         { status: 400 }
       );
     }
 
-    const decision = await prisma.decision.findUnique({
-      where: { id },
+    const decision = await prisma.decision.findFirst({
+      where: {
+        id,
+        userId: session.user.id,
+      },
       select: {
         id: true,
         notes: true,
@@ -56,9 +64,13 @@ export async function PUT(
   { params }: RouteContext
 ) {
   try {
+    const { session, response } = await requireApiSession();
+
+    if (response) return response;
+
     const { id } = await params;
 
-    if (!id) {
+    if (!id?.trim()) {
       return NextResponse.json(
         { message: "Decision ID is required." },
         { status: 400 }
@@ -97,10 +109,27 @@ export async function PUT(
       );
     }
 
-    const decision = await prisma.decision.update({
-      where: { id },
+    const result = await prisma.decision.updateMany({
+      where: {
+        id,
+        userId: session.user.id,
+      },
       data: {
         notes: body.notes,
+      },
+    });
+
+    if (result.count === 0) {
+      return NextResponse.json(
+        { message: "Decision not found." },
+        { status: 404 }
+      );
+    }
+
+    const decision = await prisma.decision.findFirst({
+      where: {
+        id,
+        userId: session.user.id,
       },
       select: {
         id: true,
@@ -109,21 +138,16 @@ export async function PUT(
       },
     });
 
-    return NextResponse.json(decision);
-  } catch (error) {
-    console.error("Failed to save decision notes:", error);
-
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2025"
-    ) {
+    if (!decision) {
       return NextResponse.json(
         { message: "Decision not found." },
         { status: 404 }
       );
     }
+
+    return NextResponse.json(decision);
+  } catch (error) {
+    console.error("Failed to save decision notes:", error);
 
     return NextResponse.json(
       { message: "Failed to save decision notes." },

@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 
+import { requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 
 type RouteContext = {
@@ -13,10 +14,24 @@ export async function POST(
   { params }: RouteContext
 ) {
   try {
+    const { session, response } = await requireApiSession();
+
+    if (response) return response;
+
     const { id } = await params;
 
-    const decision = await prisma.decision.findUnique({
-      where: { id },
+    if (!id?.trim()) {
+      return NextResponse.json(
+        { error: "Decision ID is required." },
+        { status: 400 }
+      );
+    }
+
+    const decision = await prisma.decision.findFirst({
+      where: {
+        id,
+        userId: session.user.id,
+      },
       include: {
         options: {
           include: {
@@ -39,6 +54,7 @@ export async function POST(
         const newDecision = await tx.decision.create({
           data: {
             title: `${decision.title} (Copy)`,
+            userId: session.user.id,
             criteria: {
               create: decision.criteria.map((criterion) => ({
                 name: criterion.name,
