@@ -1,3 +1,4 @@
+
 import { Prisma } from "@prisma/client";
 
 type OptionInput = {
@@ -55,14 +56,19 @@ export async function syncDecisionItems(
     if (existingOptionIds.has(option.id)) {
       incomingOptionIds.add(option.id);
 
-      await tx.option.update({
+      const result = await tx.option.updateMany({
         where: {
           id: option.id,
+          decisionId,
         },
         data: {
           name,
         },
       });
+
+      if (result.count !== 1) {
+        throw new Error("Option not found in this decision");
+      }
 
       continue;
     }
@@ -77,9 +83,10 @@ export async function syncDecisionItems(
 
   for (const option of existingDecision.options) {
     if (!incomingOptionIds.has(option.id)) {
-      await tx.option.delete({
+      await tx.option.deleteMany({
         where: {
           id: option.id,
+          decisionId,
         },
       });
     }
@@ -91,15 +98,20 @@ export async function syncDecisionItems(
     if (existingCriterionIds.has(criterion.id)) {
       incomingCriterionIds.add(criterion.id);
 
-      await tx.criterion.update({
+      const result = await tx.criterion.updateMany({
         where: {
           id: criterion.id,
+          decisionId,
         },
         data: {
           name,
           weight: criterion.weight,
         },
       });
+
+      if (result.count !== 1) {
+        throw new Error("Criterion not found in this decision");
+      }
 
       continue;
     }
@@ -115,9 +127,10 @@ export async function syncDecisionItems(
 
   for (const criterion of existingDecision.criteria) {
     if (!incomingCriterionIds.has(criterion.id)) {
-      await tx.criterion.delete({
+      await tx.criterion.deleteMany({
         where: {
           id: criterion.id,
+          decisionId,
         },
       });
     }

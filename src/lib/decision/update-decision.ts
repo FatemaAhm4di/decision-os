@@ -136,14 +136,19 @@ export async function updateDecision(
       throw new Error("Decision not found");
     }
 
-    await tx.decision.update({
+    const updateResult = await tx.decision.updateMany({
       where: {
         id: decisionId,
+        userId,
       },
       data: {
         title: validatedData.title,
       },
     });
+
+    if (updateResult.count !== 1) {
+      throw new Error("Decision not found");
+    }
 
     await syncDecisionItems(
       tx,
@@ -152,7 +157,7 @@ export async function updateDecision(
       validatedData
     );
 
-    return tx.decision.findFirst({
+    return tx.decision.findFirstOrThrow({
       where: {
         id: decisionId,
         userId,
