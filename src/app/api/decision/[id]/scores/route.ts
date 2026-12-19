@@ -1,5 +1,6 @@
 
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 
 import { requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
@@ -33,6 +34,16 @@ function isScoreInput(score: unknown): score is ScoreInput {
     item.value >= 0 &&
     item.value <= 10
   );
+}
+
+class ScoreValidationError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = "ScoreValidationError";
+  }
 }
 
 export async function POST(
@@ -83,141 +94,151 @@ export async function POST(
       );
     }
 
-    const decision = await prisma.decision.findFirst({
-      where: {
-        id: decisionId,
-        userId: session.user.id,
-      },
-      select: {
-        options: {
-          select: { id: true },
-        },
-        criteria: {
-          select: { id: true },
-        },
-      },
-    });
-
-    if (!decision) {
-      return NextResponse.json(
-        { message: "Decision not found." },
-        { status: 404 }
-      );
-    }
-
-    if (
-      decision.options.length === 0 ||
-      decision.criteria.length === 0
-    ) {
-      return NextResponse.json(
-        {
-          message:
-            "A decision must have at least one option and one criterion before scores can be saved.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const expectedScoreCount =
-      decision.options.length * decision.criteria.length;
-
-    if (scores.length !== expectedScoreCount) {
-      return NextResponse.json(
-        {
-          message:
-            "A score is required for every option and criterion.",
-        },
-        { status: 400 }
-      );
-    }
-
-    const optionIds = new Set(
-      decision.options.map((option) => option.id)
-    );
-
-    const criterionIds = new Set(
-      decision.criteria.map((criterion) => criterion.id)
-    );
-
-    const uniqueKeys = new Set<string>();
-
-    for (const score of scores) {
-      if (
-        !optionIds.has(score.optionId) ||
-        !criterionIds.has(score.criterionId)
-      ) {
-        return NextResponse.json(
-          {
-            message:
-              "One or more options or criteria do not belong to this decision.",
+    await prisma.$transaction(
+      async (tx) => {
+        const decision = await tx.decision.findFirst({
+          where: {
+            id: decisionId,
+            userId: session.user.id,
           },
-          { status: 400 }
-        );
-      }
-
-      const key = JSON.stringify([
-        score.optionId,
-        score.criterionId,
-      ]);
-
-      if (uniqueKeys.has(key)) {
-        return NextResponse.json(
-          {
-            message:
-              "Duplicate option and criterion combinations are not allowed.",
-          },
-          { status: 400 }
-        );
-      }
-
-      uniqueKeys.add(key);
-    }
-
-    for (const option of decision.options) {
-      for (const criterion of decision.criteria) {
-        const key = JSON.stringify([
-          option.id,
-          criterion.id,
-        ]);
-
-        if (!uniqueKeys.has(key)) {
-          return NextResponse.json(
-            {
-              message:
-                "A score is required for every option and criterion.",
+          select: {
+            options: {
+              select: { id: true },
             },
-            { status: 400 }
+            criteria: {
+              select: { id: true },
+            },
+          },
+        });
+
+        if (!decision) {
+          throw new ScoreValidationError(
+            "Decision not found.",
+            404
           );
         }
-      }
-    }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.score.deleteMany({
-        where: {
-          option: {
-            decisionId,
-            decision: {
-              userId: session.user.id,
+        if (
+          decision.options.length === 0 ||
+          decision.criteria.length === 0
+        ) {
+          throw new ScoreValidationError(
+            "A decision must have at least one option and one criterion before scores can be saved.",
+            400
+          );
+        }
+
+        const expectedScoreCount =
+          decision.options.length * decision.criteria.length;
+
+        if (scores.length !== expectedScoreCount) {
+          throw new ScoreValidationError(
+            "A score is required for every option and criterion.",
+            400
+          );
+        }
+
+        const optionIds = new Set(
+          decision.options.map((option) => option.id)
+        );
+
+        const criterionIds = new Set(
+          decision.criteria.map((criterion) => criterion.id)
+        );
+
+        const uniqueKeys = new Set<string>();
+
+        for (const score of scores) {
+          if (
+            !optionIds.has(score.optionId) ||
+            !criterionIds.has(score.criterionId)
+          ) {
+            throw new ScoreValidationError(
+              "One or more options or criteria do not belong to this decision.",
+              400
+            );
+          }
+
+          const key = JSON.stringify([
+            score.optionId,
+            score.criterionId,
+          ]);
+
+          if (uniqueKeys.has(key)) {
+            throw new ScoreValidationError(
+              "Duplicate option and criterion combinations are not allowed.",
+              400
+            );
+          }
+
+          uniqueKeys.add(key);
+        }
+
+        for (const option of decision.options) {
+          for (const criterion of decision.criteria) {
+            const key = JSON.stringify([
+              option.id,
+              criterion.id,
+            ]);
+
+            if (!uniqueKeys.has(key)) {
+              throw new ScoreValidationError(
+                "A score is required for every option and criterion.",
+                400
+              );
+            }
+          }
+        }
+
+        await tx.score.deleteMany({
+          where: {
+            option: {
+              decisionId,
+              decision: {
+                userId: session.user.id,
+              },
             },
           },
-        },
-      });
+        });
 
-      await tx.score.createMany({
-        data: scores.map((score) => ({
-          value: score.value,
-          optionId: score.optionId,
-          criterionId: score.criterionId,
-        })),
-      });
-    });
+        await tx.score.createMany({
+          data: scores.map((score) => ({
+            value: score.value,
+            optionId: score.optionId,
+            criterionId: score.criterionId,
+          })),
+        });
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      }
+    );
 
     return NextResponse.json(
       { message: "Scores saved successfully." },
       { status: 200 }
     );
   } catch (error) {
+    if (error instanceof ScoreValidationError) {
+      return NextResponse.json(
+        { message: error.message },
+        { status: error.status }
+      );
+    }
+
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2034"
+    ) {
+      return NextResponse.json(
+        {
+          message:
+            "The decision changed while scores were being saved. Please try again.",
+        },
+        { status: 409 }
+      );
+    }
+
     console.error("Failed to save scores:", error);
 
     return NextResponse.json(
