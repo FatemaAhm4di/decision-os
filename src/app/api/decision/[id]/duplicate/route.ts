@@ -55,51 +55,50 @@ export async function POST(
           data: {
             title: `${decision.title} (Copy)`,
             userId: session.user.id,
-            criteria: {
-              create: decision.criteria.map((criterion) => ({
-                name: criterion.name,
-                weight: criterion.weight,
-              })),
-            },
-            options: {
-              create: decision.options.map((option) => ({
-                name: option.name,
-              })),
-            },
-          },
-          include: {
-            criteria: true,
-            options: true,
           },
         });
 
-        const criteriaById = new Map(
-          decision.criteria.map((criterion) => [
-            criterion.id,
-            criterion,
-          ])
-        );
+        const optionIdMap = new Map<string, string>();
+        const criterionIdMap = new Map<string, string>();
+
+        for (const option of decision.options) {
+          const newOption = await tx.option.create({
+            data: {
+              name: option.name,
+              decisionId: newDecision.id,
+            },
+          });
+
+          optionIdMap.set(option.id, newOption.id);
+        }
+
+        for (const criterion of decision.criteria) {
+          const newCriterion = await tx.criterion.create({
+            data: {
+              name: criterion.name,
+              weight: criterion.weight,
+              decisionId: newDecision.id,
+            },
+          });
+
+          criterionIdMap.set(criterion.id, newCriterion.id);
+        }
 
         const scores = decision.options.flatMap((option) =>
           option.scores.map((score) => {
-            const newOption = newDecision.options.find(
-              (item) => item.name === option.name
+            const newOptionId = optionIdMap.get(score.optionId);
+            const newCriterionId = criterionIdMap.get(
+              score.criterionId
             );
 
-            const criterion = criteriaById.get(score.criterionId);
-
-            const newCriterion = newDecision.criteria.find(
-              (item) => item.name === criterion?.name
-            );
-
-            if (!newOption || !newCriterion) {
+            if (!newOptionId || !newCriterionId) {
               throw new Error("Failed to map duplicated score.");
             }
 
             return {
               value: score.value,
-              optionId: newOption.id,
-              criterionId: newCriterion.id,
+              optionId: newOptionId,
+              criterionId: newCriterionId,
             };
           })
         );
