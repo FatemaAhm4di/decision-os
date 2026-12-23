@@ -1,9 +1,8 @@
-
 "use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Menu, Moon, Sun, X } from "lucide-react";
 
 import { navigationItems } from "./navigation";
@@ -16,6 +15,7 @@ export default function Navbar() {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
+  const shouldRestoreFocusRef = useRef(false);
 
   const isActive = (href: string) => {
     if (href === "/") {
@@ -25,10 +25,10 @@ export default function Navbar() {
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
-  const closeMenu = () => {
+  const closeMenu = useCallback(() => {
+    shouldRestoreFocusRef.current = true;
     setIsMenuOpen(false);
-    menuButtonRef.current?.focus();
-  };
+  }, []);
 
   useEffect(() => {
     if (!isMenuOpen) {
@@ -38,7 +38,6 @@ export default function Navbar() {
     const previousOverflow = document.body.style.overflow;
 
     document.body.style.overflow = "hidden";
-
     closeButtonRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -58,24 +57,38 @@ export default function Navbar() {
         return;
       }
 
-      const focusableElements = drawer.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
+      const focusableElements = Array.from(
+        drawer.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => {
+        return (
+          !element.hasAttribute("disabled") &&
+          element.getAttribute("aria-hidden") !== "true" &&
+          element.getClientRects().length > 0
+        );
+      });
 
       const firstElement = focusableElements[0];
       const lastElement = focusableElements[focusableElements.length - 1];
 
       if (!firstElement || !lastElement) {
+        event.preventDefault();
         return;
       }
 
-      if (event.shiftKey && document.activeElement === firstElement) {
+      const activeElement = document.activeElement;
+
+      if (!drawer.contains(activeElement)) {
+        event.preventDefault();
+        firstElement.focus();
+        return;
+      }
+
+      if (event.shiftKey && activeElement === firstElement) {
         event.preventDefault();
         lastElement.focus();
-      } else if (
-        !event.shiftKey &&
-        document.activeElement === lastElement
-      ) {
+      } else if (!event.shiftKey && activeElement === lastElement) {
         event.preventDefault();
         firstElement.focus();
       }
@@ -87,10 +100,18 @@ export default function Navbar() {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };
+  }, [isMenuOpen, closeMenu]);
+
+  useEffect(() => {
+    if (shouldRestoreFocusRef.current && !isMenuOpen) {
+      menuButtonRef.current?.focus();
+      shouldRestoreFocusRef.current = false;
+    }
   }, [isMenuOpen]);
 
   useEffect(() => {
     setIsMenuOpen(false);
+    shouldRestoreFocusRef.current = false;
   }, [pathname]);
 
   const toggleTheme = () => {
@@ -135,7 +156,10 @@ export default function Navbar() {
           <button
             ref={menuButtonRef}
             type="button"
-            onClick={() => setIsMenuOpen(true)}
+            onClick={() => {
+              shouldRestoreFocusRef.current = false;
+              setIsMenuOpen(true);
+            }}
             className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             aria-label="Open menu"
             aria-expanded={isMenuOpen}
