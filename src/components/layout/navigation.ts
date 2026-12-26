@@ -2,6 +2,7 @@ import {
   BarChart3,
   LayoutDashboard,
   PanelsTopLeft,
+  UserRound,
   type LucideIcon,
 } from "lucide-react";
 
@@ -26,5 +27,10 @@ export const navigationItems: NavigationItem[] = [
     label: "Templates",
     href: "/templates",
     icon: PanelsTopLeft,
+  },
+  {
+    label: "Account",
+    href: "/account",
+    icon: UserRound,
   },
 ];
