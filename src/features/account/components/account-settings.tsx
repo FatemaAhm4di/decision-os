@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { authClient } from "@/lib/auth-client";
@@ -16,6 +17,10 @@ export default function AccountSettings() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [isSavingName, setIsSavingName] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
@@ -150,6 +155,7 @@ export default function AccountSettings() {
       router.refresh();
     } catch {
       toast.error("Something went wrong while signing out.");
+    } finally {
       setIsSigningOut(false);
     }
   }
@@ -166,6 +172,28 @@ export default function AccountSettings() {
 
   if (!user) {
     return null;
+  }
+
+  function renderPasswordToggle(
+    visible: boolean,
+    onToggle: () => void,
+    label: string,
+  ) {
+    return (
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label={visible ? `Hide ${label}` : `Show ${label}`}
+        aria-pressed={visible}
+        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {visible ? (
+          <EyeOff className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Eye className="h-4 w-4" aria-hidden="true" />
+        )}
+      </button>
+    );
   }
 
   return (
@@ -281,16 +309,24 @@ export default function AccountSettings() {
               Current password
             </label>
 
-            <input
-              id="current-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={currentPassword}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              className={inputClassName}
-              placeholder="Enter current password"
-            />
+            <div className="relative">
+              <input
+                id="current-password"
+                type={showCurrentPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                className={`${inputClassName} pr-12`}
+                placeholder="Enter current password"
+              />
+
+              {renderPasswordToggle(
+                showCurrentPassword,
+                () => setShowCurrentPassword((value) => !value),
+                "current password",
+              )}
+            </div>
           </div>
 
           <div>
@@ -301,18 +337,26 @@ export default function AccountSettings() {
               New password
             </label>
 
-            <input
-              id="new-password"
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              maxLength={128}
-              required
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-              className={inputClassName}
-              placeholder="At least 8 characters"
-            />
+            <div className="relative">
+              <input
+                id="new-password"
+                type={showNewPassword ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={128}
+                required
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                className={`${inputClassName} pr-12`}
+                placeholder="At least 8 characters"
+              />
+
+              {renderPasswordToggle(
+                showNewPassword,
+                () => setShowNewPassword((value) => !value),
+                "new password",
+              )}
+            </div>
           </div>
 
           <div>
@@ -323,18 +367,26 @@ export default function AccountSettings() {
               Confirm new password
             </label>
 
-            <input
-              id="confirm-password"
-              type="password"
-              autoComplete="new-password"
-              minLength={8}
-              maxLength={128}
-              required
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              className={inputClassName}
-              placeholder="Repeat new password"
-            />
+            <div className="relative">
+              <input
+                id="confirm-password"
+                type={showConfirmPassword ? "text" : "password"}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={128}
+                required
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                className={`${inputClassName} pr-12`}
+                placeholder="Repeat new password"
+              />
+
+              {renderPasswordToggle(
+                showConfirmPassword,
+                () => setShowConfirmPassword((value) => !value),
+                "confirm password",
+              )}
+            </div>
           </div>
 
           <button
