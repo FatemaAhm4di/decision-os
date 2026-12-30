@@ -1,8 +1,9 @@
-
+﻿
 import { NextResponse } from "next/server";
 
 import { requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
+import { recordDecisionHistory } from "@/lib/decision/record-decision-history";
 
 type RouteContext = {
   params: Promise<{
@@ -109,33 +110,59 @@ export async function PUT(
       );
     }
 
-    const result = await prisma.decision.updateMany({
-      where: {
-        id,
-        userId: session.user.id,
-      },
-      data: {
-        notes: body.notes,
-      },
-    });
+    const decision = await prisma.$transaction(async (tx) => {
+      const existingDecision = await tx.decision.findFirst({
+        where: {
+          id,
+          userId: session.user.id,
+        },
+        select: {
+          id: true,
+          notes: true,
+        },
+      });
 
-    if (result.count === 0) {
-      return NextResponse.json(
-        { message: "Decision not found." },
-        { status: 404 }
-      );
-    }
+      if (!existingDecision) {
+        return null;
+      }
 
-    const decision = await prisma.decision.findFirst({
-      where: {
-        id,
-        userId: session.user.id,
-      },
-      select: {
-        id: true,
-        notes: true,
-        updatedAt: true,
-      },
+      if (existingDecision.notes !== body.notes) {
+        const updateResult = await tx.decision.updateMany({
+          where: {
+            id,
+            userId: session.user.id,
+          },
+          data: {
+            notes: body.notes as string,
+          },
+        });
+
+        if (updateResult.count !== 1) {
+          return null;
+        }
+
+        await recordDecisionHistory(tx, {
+          decisionId: id,
+          userId: session.user.id,
+          action: "NOTES_UPDATED",
+          description: "Decision notes updated.",
+          metadata: {
+            changed: true,
+          },
+        });
+      }
+
+      return tx.decision.findFirst({
+        where: {
+          id,
+          userId: session.user.id,
+        },
+        select: {
+          id: true,
+          notes: true,
+          updatedAt: true,
+        },
+      });
     });
 
     if (!decision) {
@@ -155,3 +182,4 @@ export async function PUT(
     );
   }
 }
+

@@ -1,9 +1,9 @@
-
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 
 import { requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
+import { recordDecisionHistory } from "@/lib/decision/record-decision-history";
 
 type RouteContext = {
   params: Promise<{
@@ -94,7 +94,7 @@ export async function POST(
       );
     }
 
-    await prisma.$transaction(
+    const changedScoreCount = await prisma.$transaction(
       async (tx) => {
         const decision = await tx.decision.findFirst({
           where: {
@@ -190,6 +190,54 @@ export async function POST(
           }
         }
 
+        const existingScores = await tx.score.findMany({
+          where: {
+            option: {
+              decisionId,
+              decision: {
+                userId: session.user.id,
+              },
+            },
+          },
+          select: {
+            optionId: true,
+            criterionId: true,
+            value: true,
+          },
+        });
+
+        const existingScoreMap = new Map(
+          existingScores.map((score) => [
+            JSON.stringify([
+              score.optionId,
+              score.criterionId,
+            ]),
+            score.value,
+          ])
+        );
+
+        const changedScores = scores
+          .filter((score) => {
+            const key = JSON.stringify([
+              score.optionId,
+              score.criterionId,
+            ]);
+
+            return existingScoreMap.get(key) !== score.value;
+          })
+          .map((score) => ({
+            optionId: score.optionId,
+            criterionId: score.criterionId,
+            from:
+              existingScoreMap.get(
+                JSON.stringify([
+                  score.optionId,
+                  score.criterionId,
+                ])
+              ) ?? null,
+            to: score.value,
+          }));
+
         await tx.score.deleteMany({
           where: {
             option: {
@@ -208,6 +256,21 @@ export async function POST(
             criterionId: score.criterionId,
           })),
         });
+
+        if (changedScores.length > 0) {
+          await recordDecisionHistory(tx, {
+            decisionId,
+            userId: session.user.id,
+            action: "SCORES_UPDATED",
+            description: "Decision scores updated.",
+            metadata: {
+              changedCount: changedScores.length,
+              changes: changedScores,
+            },
+          });
+        }
+
+        return changedScores.length;
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -215,7 +278,10 @@ export async function POST(
     );
 
     return NextResponse.json(
-      { message: "Scores saved successfully." },
+      {
+        message: "Scores saved successfully.",
+        changedScoreCount,
+      },
       { status: 200 }
     );
   } catch (error) {
