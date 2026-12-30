@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 import { validateCriteriaWeights } from "@/lib/validation/decision";
 
+import { recordDecisionHistory } from "./record-decision-history";
 import { syncDecisionItems } from "./sync-decision-items";
 
 export type OptionInput = {
@@ -136,6 +137,120 @@ export async function updateDecision(
       throw new Error("Decision not found");
     }
 
+    const existingOptions = new Map(
+      existingDecision.options.map((option) => [
+        option.id,
+        option,
+      ])
+    );
+
+    const existingCriteria = new Map(
+      existingDecision.criteria.map((criterion) => [
+        criterion.id,
+        criterion,
+      ])
+    );
+
+    const incomingOptionIds = new Set(
+      validatedData.options
+        .filter((option) => existingOptions.has(option.id))
+        .map((option) => option.id)
+    );
+
+    const incomingCriterionIds = new Set(
+      validatedData.criteria
+        .filter((criterion) => existingCriteria.has(criterion.id))
+        .map((criterion) => criterion.id)
+    );
+
+    const titleChanged =
+      existingDecision.title !== validatedData.title;
+
+    const optionChanges = {
+      added: validatedData.options
+        .filter((option) => !existingOptions.has(option.id))
+        .map((option) => ({
+          name: option.name,
+        })),
+
+      removed: existingDecision.options
+        .filter((option) => !incomingOptionIds.has(option.id))
+        .map((option) => ({
+          id: option.id,
+          name: option.name,
+        })),
+
+      renamed: validatedData.options
+        .filter((option) => {
+          const existing = existingOptions.get(option.id);
+
+          return existing && existing.name !== option.name;
+        })
+        .map((option) => ({
+          id: option.id,
+          from: existingOptions.get(option.id)!.name,
+          to: option.name,
+        })),
+    };
+
+    const criterionChanges = {
+      added: validatedData.criteria
+        .filter(
+          (criterion) => !existingCriteria.has(criterion.id)
+        )
+        .map((criterion) => ({
+          name: criterion.name,
+          weight: criterion.weight,
+        })),
+
+      removed: existingDecision.criteria
+        .filter(
+          (criterion) => !incomingCriterionIds.has(criterion.id)
+        )
+        .map((criterion) => ({
+          id: criterion.id,
+          name: criterion.name,
+          weight: criterion.weight,
+        })),
+
+      renamed: validatedData.criteria
+        .filter((criterion) => {
+          const existing = existingCriteria.get(criterion.id);
+
+          return existing && existing.name !== criterion.name;
+        })
+        .map((criterion) => ({
+          id: criterion.id,
+          from: existingCriteria.get(criterion.id)!.name,
+          to: criterion.name,
+        })),
+
+      weightChanged: validatedData.criteria
+        .filter((criterion) => {
+          const existing = existingCriteria.get(criterion.id);
+
+          return (
+            existing && existing.weight !== criterion.weight
+          );
+        })
+        .map((criterion) => ({
+          id: criterion.id,
+          name: criterion.name,
+          from: existingCriteria.get(criterion.id)!.weight,
+          to: criterion.weight,
+        })),
+    };
+
+    const hasChanges =
+      titleChanged ||
+      optionChanges.added.length > 0 ||
+      optionChanges.removed.length > 0 ||
+      optionChanges.renamed.length > 0 ||
+      criterionChanges.added.length > 0 ||
+      criterionChanges.removed.length > 0 ||
+      criterionChanges.renamed.length > 0 ||
+      criterionChanges.weightChanged.length > 0;
+
     const updateResult = await tx.decision.updateMany({
       where: {
         id: decisionId,
@@ -156,6 +271,25 @@ export async function updateDecision(
       existingDecision,
       validatedData
     );
+
+    if (hasChanges) {
+      await recordDecisionHistory(tx, {
+        decisionId,
+        userId,
+        action: "UPDATED",
+        description: "Decision details updated.",
+        metadata: {
+          title: titleChanged
+            ? {
+                from: existingDecision.title,
+                to: validatedData.title,
+              }
+            : null,
+          options: optionChanges,
+          criteria: criterionChanges,
+        },
+      });
+    }
 
     return tx.decision.findFirstOrThrow({
       where: {
