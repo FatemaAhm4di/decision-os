@@ -16,9 +16,10 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  sessions      Session[]
-  accounts      Account[]
-  decisions     Decision[]
+  sessions        Session[]
+  accounts        Account[]
+  decisions       Decision[]
+  decisionHistory DecisionHistory[]
 
   @@map("user")
 }
@@ -64,7 +65,7 @@ model Verification {
   value      String
   expiresAt  DateTime
   createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  updatedAt DateTime @updatedAt
 
   @@index([identifier])
   @@map("verification")
@@ -88,6 +89,7 @@ model Decision {
 
   options     Option[]
   criteria    Criterion[]
+  history     DecisionHistory[]
 
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
@@ -127,4 +129,22 @@ model Score {
   criterion   Criterion @relation(fields: [criterionId], references: [id], onDelete: Cascade)
 
   @@unique([optionId, criterionId])
+}
+
+model DecisionHistory {
+  id          String   @id @default(cuid())
+  action      String
+  description String
+  metadata    Json?
+
+  decisionId  String
+  decision    Decision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+
+  @@index([decisionId, createdAt])
+  @@index([userId, createdAt])
 }

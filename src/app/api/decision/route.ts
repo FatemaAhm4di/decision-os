@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/api-auth";
 import { validateCriteriaWeights } from "@/lib/validation/decision";
+import { recordDecisionHistory } from "@/lib/decision/record-decision-history";
 
 type CreateDecisionBody = {
   title: string;
@@ -116,23 +117,39 @@ export async function POST(req: Request) {
   }
 
   try {
-    const decision = await prisma.decision.create({
-      data: {
-        title,
-        status: "DRAFT",
-        isCompleted: false,
+    const decision = await prisma.$transaction(async (tx) => {
+      const createdDecision = await tx.decision.create({
+        data: {
+          title,
+          status: "DRAFT",
+          isCompleted: false,
+          userId: session.user.id,
+          options: {
+            create: options,
+          },
+          criteria: {
+            create: criteria,
+          },
+        },
+        include: {
+          options: true,
+          criteria: true,
+        },
+      });
+
+      await recordDecisionHistory(tx, {
+        decisionId: createdDecision.id,
         userId: session.user.id,
-        options: {
-          create: options,
+        action: "CREATED",
+        description: "Decision created.",
+        metadata: {
+          title: createdDecision.title,
+          optionsCount: createdDecision.options.length,
+          criteriaCount: createdDecision.criteria.length,
         },
-        criteria: {
-          create: criteria,
-        },
-      },
-      include: {
-        options: true,
-        criteria: true,
-      },
+      });
+
+      return createdDecision;
     });
 
     return NextResponse.json(decision, { status: 201 });
