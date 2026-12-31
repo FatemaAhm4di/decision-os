@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 
 import { deleteDecision } from "@/lib/decision/delete-decision";
 import { getDecision } from "@/lib/decision/get-decision";
+import { recordDecisionHistory } from "@/lib/decision/record-decision-history";
 import {
   updateDecision,
   type UpdateDecisionInput,
@@ -198,18 +199,51 @@ export async function PATCH(
       );
     }
 
-    const result = await prisma.decision.updateMany({
-      where: {
-        id,
-        userId: session.user.id,
-      },
-      data: {
-        status: body.status,
-        isCompleted: body.status === "COMPLETED",
-      },
+    const newStatus = body.status;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const existingDecision = await tx.decision.findFirst({
+        where: {
+          id,
+          userId: session.user.id,
+        },
+        select: {
+          id: true,
+          status: true,
+        },
+      });
+
+      if (!existingDecision) {
+        return false;
+      }
+
+      if (existingDecision.status !== newStatus) {
+        await tx.decision.update({
+          where: {
+            id: existingDecision.id,
+          },
+          data: {
+            status: newStatus,
+            isCompleted: newStatus === "COMPLETED",
+          },
+        });
+
+        await recordDecisionHistory(tx, {
+          decisionId: id,
+          userId: session.user.id,
+          action: "STATUS_CHANGED",
+          description: `Decision status changed from ${existingDecision.status} to ${newStatus}.`,
+          metadata: {
+            from: existingDecision.status,
+            to: newStatus,
+          },
+        });
+      }
+
+      return true;
     });
 
-    if (result.count === 0) {
+    if (!updated) {
       return NextResponse.json(
         { message: "Decision not found" },
         { status: 404 }
