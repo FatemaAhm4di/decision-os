@@ -29,6 +29,7 @@ import { ScoreMatrix } from "@/features/decision/components/score-matrix";
 import { getSession } from "@/lib/auth-server";
 import { getDecision } from "@/lib/decision/get-decision";
 import { calculateDecision } from "@/lib/engine/calculate";
+import { DecisionHistory } from "@/features/decision/components/decision-history";
 
 type Decision = NonNullable<
   Awaited<ReturnType<typeof getDecision>>
@@ -409,6 +410,11 @@ export default async function DecisionPage({
         decisionId={decision.id}
         initialNotes={decision.notes ?? ""}
       />
+
+      <DecisionHistory
+  key={decision.id}
+  decisionId={decision.id}
+/>
 
       {results.length > 0 ? (
         <DecisionAnalysis
